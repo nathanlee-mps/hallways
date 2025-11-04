@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hallway Transition Timer — Kiosk</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background:#000; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; overflow: hidden; }
+    #slideContainer, #videoContainer { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+    #videoContainer { display: none; z-index: 5; background:#000; }
+    #videoContainer.active { display: block; }
+    #slideContainer.hidden { display: none; }
+    iframe { width: 100%; height: 100%; border: 0; }
+    #statusBar {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+      background: rgba(0,0,0,0.6); color: #fff; padding: 6px 10px; font-size: 12px;
+      display: flex; justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+  </style>
+</head>
+<body>
+  <!-- Slides -->
+  <div id="slideContainer">
+    <iframe id="slidesFrame"
+      src="about:blank"
+      allow="fullscreen"
+      referrerpolicy="no-referrer">
+    </iframe>
+  </div>
+
+  <!-- Video -->
+  <div id="videoContainer">
+    <iframe class="ivideoframe" id="transitionVideo"
+      src="about:blank"
+      height="100%" width="100%" scrolling="no" frameborder="0"
+      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+      allowfullscreen="true">
+    </iframe>
+  </div>
+
+  <div id="statusBar">
+    <div id="debugInfo">Loading…</div>
+    <div id="nextTransition">Next: —</div>
+  </div>
+
+  <script>
+    // ======== CONFIG (edit these) ========
+    // Optional date override for testing (e.g., "2025-11-06")
+    // const testDateOverride = "2025-11-06";
+
+    // Promethean/Chromium kiosk typically runs landscape; slides should be published with auto-advance.
+    const SLIDES_URL = "https://docs.google.com/presentation/d/e/2PACX-1vSgCKHuYBkpqRyouBsUY0qpH29sjVATet6pocEWOLPdMwWqMB-4heETi2RPPMk8FJ3beylOK_Gw-Nww/pubembed?start=true&loop=true&delayms=5000";
+
+    // Your video (mute + autoplay enforced via params when possible)
+    const VIDEO_URL_BASE = "https://mps-internal.eduvision.tv/EmbedPlayer.aspx?qev=X3Y5NcZVhaDRfBF5n5EfFjQQOCUTjbhawAKZHwCFOrFrTFG5jjXKIa7r426DaU9LebKN%2fU3rtibCBKCuXnZdELmoYKCibqsl%2bi%2bZQH0rh7BDY%2bmqHNsKeH1EcqCXp9TABSZ8mq1gyEyNNoOmZ2l35Yta5W2L865J";
+
+    // Timing
+    const VIDEO_DURATION_SECONDS = 523; // 8:43
+    const PRE_TRANSITION_SECONDS = 40;
+    const FIRST_PERIOD_PRE_SECONDS = 280;
+    const FIRST_PERIOD_START = "08:40";
+
+    // Optional specific-date overrides
+    const dateScheduleMap = {
+      // "YYYY-MM-DD": "Normal" | "Thursdays" | "Special Events"
+      "2025-11-03": "Normal",
+      "2025-11-05": "Normal",
+      "2025-11-06": "Thursdays"
+    };
+
+    // Bell schedules
+    const schedules = {
+      "Normal": [
+        { grade: 6, period: "Period 1", start: "08:40", end: "09:29" },
+        { grade: 6, period: "Period 2", start: "09:34", end: "10:22" },
+        { grade: 6, period: "Period 3", start: "10:26", end: "11:15" },
+        { grade: 6, period: "Lunch",    start: "11:19", end: "11:49" },
+        { grade: 6, period: "Period 4", start: "11:53", end: "12:42" },
+        { grade: 6, period: "Period 5", start: "12:46", end: "13:35" },
+        { grade: 6, period: "Period 6", start: "13:39", end: "14:28" },
+        { grade: 6, period: "Period 7", start: "14:32", end: "15:20" },
+
+        { grade: 7, period: "Period 1", start: "08:40", end: "09:29" },
+        { grade: 7, period: "Period 2", start: "09:34", end: "10:22" },
+        { grade: 7, period: "Period 3", start: "10:26", end: "11:15" },
+        { grade: 7, period: "Period 4", start: "11:19", end: "12:08" },
+        { grade: 7, period: "Lunch",    start: "12:12", end: "12:42" },
+        { grade: 7, period: "Period 5", start: "12:46", end: "13:35" },
+        { grade: 7, period: "Period 6", start: "13:39", end: "14:28" },
+        { grade: 7, period: "Period 7", start: "14:32", end: "15:20" },
+
+        { grade: 8, period: "Period 1", start: "08:40", end: "09:29" },
+        { grade: 8, period: "Period 2", start: "09:34", end: "10:22" },
+        { grade: 8, period: "Period 3", start: "10:26", end: "11:15" },
+        { grade: 8, period: "Period 4", start: "11:19", end: "12:08" },
+        { grade: 8, period: "Period 5", start: "12:12", end: "13:01" },
+        { grade: 8, period: "Lunch",    start: "13:05", end: "13:35" },
+        { grade: 8, period: "Period 6", start: "13:39", end: "14:28" },
+        { grade: 8, period: "Period 7", start: "14:32", end: "15:20" }
+      ],
+      "Thursdays": [
+        { grade: 6, period: "Enrichment", start: "08:40", end: "09:25" },
+        { grade: 6, period: "Period 1",   start: "09:29", end: "10:09" },
+        { grade: 6, period: "Period 2",   start: "10:13", end: "10:53" },
+        { grade: 6, period: "Period 3",   start: "10:57", end: "11:37" },
+        { grade: 6, period: "Lunch",      start: "11:41", end: "12:11" },
+        { grade: 6, period: "Period 4",   start: "12:15", end: "12:55" },
+        { grade: 6, period: "Period 5",   start: "12:59", end: "13:39" },
+        { grade: 6, period: "Period 6",   start: "13:43", end: "14:23" },
+        { grade: 6, period: "Period 7",   start: "14:27", end: "15:20" },
+
+        { grade: 7, period: "Enrichment", start: "08:40", end: "09:25" },
+        { grade: 7, period: "Period 1",   start: "09:29", end: "10:09" },
+        { grade: 7, period: "Period 2",   start: "10:13", end: "10:53" },
+        { grade: 7, period: "Period 3",   start: "10:57", end: "11:37" },
+        { grade: 7, period: "Period 4",   start: "11:41", end: "12:21" },
+        { grade: 7, period: "Lunch",      start: "12:25", end: "12:55" },
+        { grade: 7, period: "Period 5",   start: "12:59", end: "13:39" },
+        { grade: 7, period: "Period 6",   start: "13:43", end: "14:23" },
+        { grade: 7, period: "Period 7",   start: "14:27", end: "15:20" },
+
+        { grade: 8, period: "Enrichment", start: "08:40", end: "09:25" },
+        { grade: 8, period: "Period 1",   start: "09:29", end: "10:09" },
+        { grade: 8, period: "Period 2",   start: "10:13", end: "10:53" },
+        { grade: 8, period: "Period 3",   start: "10:57", end: "11:37" },
+        { grade: 8, period: "Period 4",   start: "11:41", end: "12:21" },
+        { grade: 8, period: "Period 5",   start: "12:25", end: "13:05" },
+        { grade: 8, period: "Lunch",      start: "13:09", end: "13:39" },
+        { grade: 8, period: "Period 6",   start: "13:43", end: "14:23" },
+        { grade: 8, period: "Period 7",   start: "14:27", end: "15:20" }
+      ]
+    };
+
+    // ======== RUNTIME ========
+    const slideContainer = document.getElementById('slideContainer');
+    const videoContainer = document.getElementById('videoContainer');
+    const debugInfo = document.getElementById('debugInfo');
+    const nextTransitionInfo = document.getElementById('nextTransition');
+    const videoFrame = document.getElementById('transitionVideo');
+    const slidesFrame = document.getElementById('slidesFrame');
+
+    let scheduledTransitions = [];
+    let nextTransitionTimeout = null;
+    let videoEndTimeout = null;
+
+    function updateStatus(message) { debugInfo.textContent = message; console.log(message); }
+
+    function requestFullscreenSafe() {
+      const el = document.documentElement;
+      try {
+        if (el.requestFullscreen) return el.requestFullscreen();
+        if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
+        if (el.msRequestFullscreen) return el.msRequestFullscreen();
+      } catch (_) {}
+      return Promise.resolve(); // silently continue if blocked
+    }
+
+    function enforceFullscreenLoop() {
+      // Periodically try to re-enter fullscreen; many kiosk browsers allow this silently.
+      setInterval(() => {
+        if (!document.fullscreenElement) {
+          requestFullscreenSafe();
+        }
+      }, 15000);
+    }
+
+    function getTodayDateString() {
+      if (typeof testDateOverride !== 'undefined' && testDateOverride) return testDateOverride;
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2,'0');
+      const d = String(now.getDate()).padStart(2,'0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseTime(timeString) {
+      const [h, m] = timeString.split(':').map(Number);
+      const t = new Date();
+      t.setHours(h, m, 0, 0);
+      return t;
+    }
+
+    function ensureParams(urlStr, params) {
+      try {
+        const url = new URL(urlStr);
+        Object.entries(params).forEach(([k,v]) => url.searchParams.set(k, String(v)));
+        return url.toString();
+      } catch { return urlStr; }
+    }
+
+    function pickScheduleForToday() {
+      const today = getTodayDateString();
+      let scheduleType = dateScheduleMap[today];
+      if (!scheduleType) {
+        const weekday = new Date().getDay(); // 4=Thu
+        scheduleType = (weekday === 4) ? "Thursdays" : "Normal";
+        updateStatus(`No explicit schedule for ${today}. Fallback: ${scheduleType}`);
+      } else if (scheduleType === "Special Events") {
+        updateStatus("Special Events — no transitions");
+        return null;
+      } else {
+        updateStatus(`Active schedule: ${scheduleType}`);
+      }
+      return schedules[scheduleType] || null;
+    }
+
+    function calculateTransitions(currentSchedule) {
+      scheduledTransitions = [];
+      const now = new Date();
+      currentSchedule.forEach((p) => {
+        const endTime = parseTime(p.end);
+        const pre = (p.start === FIRST_PERIOD_START) ? FIRST_PERIOD_PRE_SECONDS : PRE_TRANSITION_SECONDS;
+        const startAt = new Date(endTime.getTime() - pre * 1000);
+        if (startAt > now) {
+          scheduledTransitions.push({ ...p, videoStartTime: startAt });
+        }
+      });
+      scheduledTransitions.sort((a,b)=> a.videoStartTime - b.videoStartTime);
+    }
+
+    function scheduleNextTransition() {
+      if (nextTransitionTimeout) clearTimeout(nextTransitionTimeout);
+      if (!scheduledTransitions.length) { updateStatus("All transitions done"); updateNextTransitionDisplay(); return; }
+      const next = scheduledTransitions[0];
+      const now = new Date();
+      const ms = next.videoStartTime - now;
+      if (ms <= 0) playTransitionVideo(next);
+      else {
+        nextTransitionTimeout = setTimeout(() => playTransitionVideo(next), ms);
+        updateNextTransitionDisplay();
+      }
+    }
+
+    function updateNextTransitionDisplay() {
+      if (!scheduledTransitions.length) { nextTransitionInfo.textContent = "No more transitions today"; return; }
+      const next = scheduledTransitions[0];
+      const now = new Date();
+      const delta = Math.max(0, next.videoStartTime - now);
+      const mm = Math.floor(delta / 60000);
+      const ss = Math.floor((delta % 60000) / 1000);
+      nextTransitionInfo.textContent = `Next: Grade ${next.grade} ${next.period} at ${next.end} (in ${mm}m ${ss}s)`;
+    }
+
+    function setSlides(src) { slidesFrame.src = src; }
+
+    function setVideoSrcMutedAutoplay() {
+      const src = ensureParams(VIDEO_URL_BASE, {
+        autoplay: 1,
+        muted: 1,
+        controls: 0
+      });
+      videoFrame.src = src;
+    }
+
+    async function playTransitionVideo(transition) {
+      slideContainer.classList.add('hidden');
+      videoContainer.classList.add('active');
+
+      // Always muted + autoplay
+      setVideoSrcMutedAutoplay();
+
+      // Attempt fullscreen (will be ignored if the browser requires user gesture)
+      await requestFullscreenSafe();
+
+      updateStatus(`Playing transition: Grade ${transition.grade} — ${transition.period} (ends ${transition.end})`);
+      scheduledTransitions.shift();
+
+      if (videoEndTimeout) clearTimeout(videoEndTimeout);
+      videoEndTimeout = setTimeout(() => {
+        returnToSlides();
+        scheduleNextTransition();
+      }, VIDEO_DURATION_SECONDS * 1000);
+    }
+
+    function returnToSlides() {
+      videoContainer.classList.remove('active');
+      slideContainer.classList.remove('hidden');
+      updateNextTransitionDisplay();
+    }
+
+    function scheduleMidnightRefresh() {
+      const now = new Date();
+      const tomorrow = new Date(now);
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(0, 0, 0, 0);
+      const ms = tomorrow - now;
+      setTimeout(() => location.reload(), ms);
+    }
+
+    function init() {
+      // load slides
+      setSlides(SLIDES_URL);
+
+      // schedule transitions
+      const schedule = pickScheduleForToday();
+      if (!schedule) return;
+      calculateTransitions(schedule);
+      scheduleNextTransition();
+      setInterval(updateNextTransitionDisplay, 30000);
+      updateNextTransitionDisplay();
+
+      // Try and keep fullscreen enforced in kiosk environments
+      requestFullscreenSafe();
+      enforceFullscreenLoop();
+
+      // Midnight reload
+      scheduleMidnightRefresh();
+    }
+
+    window.addEventListener('load', init);
+  </script>
+</body>
+</html>
