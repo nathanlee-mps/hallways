@@ -1,314 +1,927 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Hallway Transition Timer — Kiosk</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; background:#000; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; overflow: hidden; }
-    #slideContainer, #videoContainer { position: fixed; inset: 0; width: 100vw; height: 100vh; }
-    #videoContainer { display: none; z-index: 5; background:#000; }
-    #videoContainer.active { display: block; }
-    #slideContainer.hidden { display: none; }
-    iframe { width: 100%; height: 100%; border: 0; }
-    #statusBar {
-      position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
-      background: rgba(0,0,0,0.6); color: #fff; padding: 6px 10px; font-size: 12px;
-      display: flex; justify-content: space-between; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-  </style>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hallway Transition Timer — Enhanced Kiosk Mode</title>
+    <style>
+        * { 
+            margin: 0; 
+            padding: 0; 
+            box-sizing: border-box; 
+        }
+        
+        html, body { 
+            width: 100%; 
+            height: 100%; 
+            background: #000; 
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; 
+            overflow: hidden;
+            cursor: none; /* Hide cursor in kiosk mode */
+        }
+        
+        #slideContainer, #videoContainer { 
+            position: fixed; 
+            inset: 0; 
+            width: 100vw; 
+            height: 100vh; 
+        }
+        
+        #videoContainer { 
+            display: none; 
+            z-index: 5; 
+            background: #000; 
+        }
+        
+        #videoContainer.active { 
+            display: block; 
+        }
+        
+        #slideContainer.hidden { 
+            display: none; 
+        }
+        
+        iframe { 
+            width: 100%; 
+            height: 100%; 
+            border: 0; 
+        }
+        
+        #statusBar {
+            position: fixed; 
+            bottom: 0; 
+            left: 0; 
+            right: 0; 
+            z-index: 10;
+            background: rgba(0, 0, 0, 0.7); 
+            color: #fff; 
+            padding: 8px 12px; 
+            font-size: 11px;
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        
+        #statusBar.hidden {
+            display: none;
+        }
+        
+        .status-section {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        
+        .status-item {
+            opacity: 0.9;
+        }
+        
+        #healthIndicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #00ff00;
+            display: inline-block;
+            margin-right: 6px;
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        #keepAliveOverlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 1px;
+            height: 1px;
+            background: rgba(255, 255, 255, 0.01);
+            z-index: 1;
+            pointer-events: none;
+        }
+        
+        /* Error display */
+        #errorDisplay {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(255, 0, 0, 0.9);
+            color: white;
+            padding: 20px 40px;
+            border-radius: 8px;
+            z-index: 100;
+            display: none;
+            text-align: center;
+            font-size: 18px;
+        }
+        
+        #errorDisplay.show {
+            display: block;
+        }
+    </style>
 </head>
 <body>
-  <!-- Slides -->
-  <div id="slideContainer">
-    <iframe id="slidesFrame"
-      src="about:blank"
-      allow="fullscreen"
-      referrerpolicy="no-referrer">
-    </iframe>
-  </div>
+    <!-- Keep-alive overlay to prevent screen timeout -->
+    <div id="keepAliveOverlay"></div>
+    
+    <!-- Slides Container -->
+    <div id="slideContainer">
+        <iframe id="slidesFrame"
+            src="about:blank"
+            allow="fullscreen; autoplay"
+            referrerpolicy="no-referrer"
+            sandbox="allow-scripts allow-same-origin allow-presentation">
+        </iframe>
+    </div>
+    
+    <!-- Video Container -->
+    <div id="videoContainer">
+        <iframe class="ivideoframe" id="transitionVideo"
+            src="about:blank"
+            height="100%" 
+            width="100%" 
+            scrolling="no" 
+            frameborder="0"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowfullscreen="true">
+        </iframe>
+    </div>
+    
+    <!-- Error Display -->
+    <div id="errorDisplay">
+        <div id="errorMessage">System Error</div>
+        <div style="font-size: 14px; margin-top: 10px;">Attempting recovery...</div>
+    </div>
+    
+    <!-- Status Bar -->
+    <div id="statusBar">
+        <div class="status-section">
+            <div class="status-item">
+                <span id="healthIndicator"></span>
+                <span id="debugInfo">Initializing...</span>
+            </div>
+            <div class="status-item" style="font-size: 10px; opacity: 0.7;">
+                <span id="systemHealth">System OK</span>
+            </div>
+        </div>
+        <div class="status-section" style="text-align: right;">
+            <div class="status-item" id="nextTransition">Next: —</div>
+            <div class="status-item" style="font-size: 10px; opacity: 0.7;">
+                <span id="currentTime">--:--:--</span>
+            </div>
+        </div>
+    </div>
 
-  <!-- Video -->
-  <div id="videoContainer">
-    <iframe class="ivideoframe" id="transitionVideo"
-      src="about:blank"
-      height="100%" width="100%" scrolling="no" frameborder="0"
-      allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-      allowfullscreen="true">
-    </iframe>
-  </div>
-
-  <div id="statusBar">
-    <div id="debugInfo">Loading…</div>
-    <div id="nextTransition">Next: —</div>
-  </div>
-
-  <script>
-    // ======== CONFIG (edit these) ========
-    // Optional date override for testing (e.g., "2025-11-06")
-    // const testDateOverride = "2025-11-06";
-
-    // Promethean/Chromium kiosk typically runs landscape; slides should be published with auto-advance.
-    const SLIDES_URL = "https://docs.google.com/presentation/d/e/2PACX-1vSgCKHuYBkpqRyouBsUY0qpH29sjVATet6pocEWOLPdMwWqMB-4heETi2RPPMk8FJ3beylOK_Gw-Nww/pubembed?start=true&loop=true&delayms=5000";
-
-    // Your video (mute + autoplay enforced via params when possible)
-    const VIDEO_URL_BASE = "https://mps-internal.eduvision.tv/EmbedPlayer.aspx?qev=X3Y5NcZVhaDRfBF5n5EfFjQQOCUTjbhawAKZHwCFOrFrTFG5jjXKIa7r426DaU9LebKN%2fU3rtibCBKCuXnZdELmoYKCibqsl%2bi%2bZQH0rh7BDY%2bmqHNsKeH1EcqCXp9TABSZ8mq1gyEyNNoOmZ2l35Yta5W2L865J";
-
-    // Timing
-    const VIDEO_DURATION_SECONDS = 523; // 8:43
-    const PRE_TRANSITION_SECONDS = 40;
-    const FIRST_PERIOD_PRE_SECONDS = 280;
-    const FIRST_PERIOD_START = "08:40";
-
-    // Optional specific-date overrides
-    const dateScheduleMap = {
-      // "YYYY-MM-DD": "Normal" | "Thursdays" | "Special Events"
-      "2025-11-03": "Normal",
-      "2025-11-05": "Normal",
-      "2025-11-06": "Thursdays"
-    };
-
-    // Bell schedules
-    const schedules = {
-      "Normal": [
-        { grade: 6, period: "Period 1", start: "08:40", end: "09:29" },
-        { grade: 6, period: "Period 2", start: "09:34", end: "10:22" },
-        { grade: 6, period: "Period 3", start: "10:26", end: "11:15" },
-        { grade: 6, period: "Lunch",    start: "11:19", end: "11:49" },
-        { grade: 6, period: "Period 4", start: "11:53", end: "12:42" },
-        { grade: 6, period: "Period 5", start: "12:46", end: "13:35" },
-        { grade: 6, period: "Period 6", start: "13:39", end: "14:28" },
-        { grade: 6, period: "Period 7", start: "14:32", end: "15:20" },
-
-        { grade: 7, period: "Period 1", start: "08:40", end: "09:29" },
-        { grade: 7, period: "Period 2", start: "09:34", end: "10:22" },
-        { grade: 7, period: "Period 3", start: "10:26", end: "11:15" },
-        { grade: 7, period: "Period 4", start: "11:19", end: "12:08" },
-        { grade: 7, period: "Lunch",    start: "12:12", end: "12:42" },
-        { grade: 7, period: "Period 5", start: "12:46", end: "13:35" },
-        { grade: 7, period: "Period 6", start: "13:39", end: "14:28" },
-        { grade: 7, period: "Period 7", start: "14:32", end: "15:20" },
-
-        { grade: 8, period: "Period 1", start: "08:40", end: "09:29" },
-        { grade: 8, period: "Period 2", start: "09:34", end: "10:22" },
-        { grade: 8, period: "Period 3", start: "10:26", end: "11:15" },
-        { grade: 8, period: "Period 4", start: "11:19", end: "12:08" },
-        { grade: 8, period: "Period 5", start: "12:12", end: "13:01" },
-        { grade: 8, period: "Lunch",    start: "13:05", end: "13:35" },
-        { grade: 8, period: "Period 6", start: "13:39", end: "14:28" },
-        { grade: 8, period: "Period 7", start: "14:32", end: "15:20" }
-      ],
-      "Thursdays": [
-        { grade: 6, period: "Enrichment", start: "08:40", end: "09:25" },
-        { grade: 6, period: "Period 1",   start: "09:29", end: "10:09" },
-        { grade: 6, period: "Period 2",   start: "10:13", end: "10:53" },
-        { grade: 6, period: "Period 3",   start: "10:57", end: "11:37" },
-        { grade: 6, period: "Lunch",      start: "11:41", end: "12:11" },
-        { grade: 6, period: "Period 4",   start: "12:15", end: "12:55" },
-        { grade: 6, period: "Period 5",   start: "12:59", end: "13:39" },
-        { grade: 6, period: "Period 6",   start: "13:43", end: "14:23" },
-        { grade: 6, period: "Period 7",   start: "14:27", end: "15:20" },
-
-        { grade: 7, period: "Enrichment", start: "08:40", end: "09:25" },
-        { grade: 7, period: "Period 1",   start: "09:29", end: "10:09" },
-        { grade: 7, period: "Period 2",   start: "10:13", end: "10:53" },
-        { grade: 7, period: "Period 3",   start: "10:57", end: "11:37" },
-        { grade: 7, period: "Period 4",   start: "11:41", end: "12:21" },
-        { grade: 7, period: "Lunch",      start: "12:25", end: "12:55" },
-        { grade: 7, period: "Period 5",   start: "12:59", end: "13:39" },
-        { grade: 7, period: "Period 6",   start: "13:43", end: "14:23" },
-        { grade: 7, period: "Period 7",   start: "14:27", end: "15:20" },
-
-        { grade: 8, period: "Enrichment", start: "08:40", end: "09:25" },
-        { grade: 8, period: "Period 1",   start: "09:29", end: "10:09" },
-        { grade: 8, period: "Period 2",   start: "10:13", end: "10:53" },
-        { grade: 8, period: "Period 3",   start: "10:57", end: "11:37" },
-        { grade: 8, period: "Period 4",   start: "11:41", end: "12:21" },
-        { grade: 8, period: "Period 5",   start: "12:25", end: "13:05" },
-        { grade: 8, period: "Lunch",      start: "13:09", end: "13:39" },
-        { grade: 8, period: "Period 6",   start: "13:43", end: "14:23" },
-        { grade: 8, period: "Period 7",   start: "14:27", end: "15:20" }
-      ]
-    };
-
-    // ======== RUNTIME ========
-    const slideContainer = document.getElementById('slideContainer');
-    const videoContainer = document.getElementById('videoContainer');
-    const debugInfo = document.getElementById('debugInfo');
-    const nextTransitionInfo = document.getElementById('nextTransition');
-    const videoFrame = document.getElementById('transitionVideo');
-    const slidesFrame = document.getElementById('slidesFrame');
-
-    let scheduledTransitions = [];
-    let nextTransitionTimeout = null;
-    let videoEndTimeout = null;
-
-    function updateStatus(message) { debugInfo.textContent = message; console.log(message); }
-
-    function requestFullscreenSafe() {
-      const el = document.documentElement;
-      try {
-        if (el.requestFullscreen) return el.requestFullscreen();
-        if (el.webkitRequestFullscreen) return el.webkitRequestFullscreen();
-        if (el.msRequestFullscreen) return el.msRequestFullscreen();
-      } catch (_) {}
-      return Promise.resolve(); // silently continue if blocked
-    }
-
-    function enforceFullscreenLoop() {
-      // Periodically try to re-enter fullscreen; many kiosk browsers allow this silently.
-      setInterval(() => {
-        if (!document.fullscreenElement) {
-          requestFullscreenSafe();
+    <script>
+        // ======== CONFIGURATION ========
+        
+        // Testing mode: Set to a specific date to test schedule (format: "YYYY-MM-DD")
+        // const TEST_DATE_OVERRIDE = "2025-11-06";
+        
+        // School day hours (for keep-alive and activity monitoring)
+        const SCHOOL_START_HOUR = 8;
+        const SCHOOL_START_MINUTE = 20;
+        const SCHOOL_END_HOUR = 15;
+        const SCHOOL_END_MINUTE = 20;
+        
+        // Slideshow URL
+        const SLIDES_URL = "https://docs.google.com/presentation/d/e/2PACX-1vSgCKHuYBkpqRyouBsUY0qpH29sjVATet6pocEWOLPdMwWqMB-4heETi2RPPMk8FJ3beylOK_Gw-Nww/embed?start=true&loop=true&delayms=5000";
+        
+        // Video embed URL
+        const VIDEO_URL_BASE = "https://mps-internal.eduvision.tv/EmbedPlayer.aspx?qev=X3Y5NcZVhaDRfBF5n5EfFjQQOCUTjbhawAKZHwCFOrFrTFG5jjXKIa7r426DaU9LebKN%2fU3rtibCBKCuXnZdELmoYKCibqsl%2bi%2bZQH0rh7BDY%2bmqHNsKeH1EcqCXp9TABSZ8mq1gyEyNNoOmZ2l35Yta5W2L865J";
+        
+        // Video timing configuration
+        const VIDEO_DURATION_SECONDS = 523; // 8:43 total
+        const PRE_TRANSITION_SECONDS = 40; // Standard pre-transition
+        const FIRST_PERIOD_PRE_SECONDS = 280; // 4:40 for first period (longer pre-transition)
+        const FIRST_PERIOD_START = "08:40";
+        
+        // Redundancy: Pre-load video this many seconds before scheduled time
+        const VIDEO_PRELOAD_BUFFER_SECONDS = 5;
+        
+        // Safety: Force return to slides if video doesn't end properly
+        const VIDEO_SAFETY_TIMEOUT_SECONDS = VIDEO_DURATION_SECONDS + 30;
+        
+        // Date-specific schedule overrides
+        const dateScheduleMap = {
+            "2025-09-02": "Normal", "2025-09-03": "Normal", "2025-09-04": "Thursdays",
+            "2025-09-05": "Normal", "2025-09-08": "Normal", "2025-09-09": "Normal",
+            "2025-09-10": "Normal", "2025-09-11": "Thursdays", "2025-09-12": "Normal",
+            "2025-09-15": "Normal", "2025-09-16": "Normal", "2025-09-17": "Normal",
+            "2025-09-18": "Thursdays", "2025-09-19": "Normal", "2025-09-22": "Normal",
+            "2025-09-24": "Normal", "2025-09-25": "Thursdays", "2025-09-26": "Normal",
+            "2025-09-29": "Normal", "2025-09-30": "Normal", "2025-10-01": "Normal",
+            "2025-10-03": "Normal", "2025-10-06": "Normal", "2025-10-07": "Normal",
+            "2025-10-08": "Normal", "2025-10-09": "Thursdays", "2025-10-10": "Normal",
+            "2025-10-13": "Normal", "2025-10-14": "Normal", "2025-10-20": "Normal",
+            "2025-10-21": "Normal", "2025-10-22": "Normal", "2025-10-23": "Thursdays",
+            "2025-10-24": "Normal", "2025-10-27": "Normal", "2025-10-28": "Normal",
+            "2025-10-29": "Normal", "2025-10-30": "Thursdays", "2025-10-31": "Normal",
+            "2025-11-03": "Normal", "2025-11-05": "Normal", "2025-11-06": "Thursdays",
+            "2025-11-07": "Normal", "2025-11-10": "Normal", "2025-11-11": "Normal",
+            "2025-11-12": "Normal", "2025-11-13": "Thursdays", "2025-11-14": "Normal",
+            "2025-11-17": "Normal", "2025-11-18": "Normal", "2025-11-19": "Normal",
+            "2025-11-20": "Thursdays", "2025-11-21": "Normal", "2025-11-24": "Normal",
+            "2025-11-25": "Normal", "2025-12-01": "Normal", "2025-12-02": "Normal",
+            "2025-12-03": "Normal", "2025-12-04": "Thursdays", "2025-12-05": "Normal",
+            "2025-12-08": "Normal", "2025-12-09": "Normal", "2025-12-10": "Normal",
+            "2025-12-11": "Thursdays", "2025-12-12": "Normal", "2025-12-15": "Normal",
+            "2025-12-16": "Normal", "2025-12-17": "Normal", "2025-12-18": "Thursdays",
+            "2025-12-19": "Normal", "2026-01-05": "Normal", "2026-01-06": "Normal",
+            "2026-01-07": "Normal", "2026-01-08": "Thursdays", "2026-01-09": "Normal",
+            "2026-01-12": "Normal", "2026-01-13": "Normal", "2026-01-14": "Normal",
+            "2026-01-15": "Thursdays", "2026-01-16": "Normal", "2026-01-20": "Normal",
+            "2026-01-21": "Normal", "2026-01-22": "Thursdays", "2026-01-26": "Normal",
+            "2026-01-27": "Normal", "2026-01-28": "Normal", "2026-01-29": "Thursdays",
+            "2026-01-30": "Normal", "2026-02-02": "Normal", "2026-02-03": "Normal",
+            "2026-02-04": "Normal", "2026-02-05": "Thursdays", "2026-02-06": "Normal",
+            "2026-02-09": "Normal", "2026-02-10": "Normal", "2026-02-11": "Normal",
+            "2026-02-12": "Thursdays", "2026-02-18": "Normal", "2026-02-19": "Thursdays",
+            "2026-02-20": "Normal", "2026-02-23": "Normal", "2026-02-24": "Normal",
+            "2026-02-25": "Normal", "2026-02-26": "Thursdays", "2026-02-27": "Normal",
+            "2026-03-02": "Normal", "2026-03-03": "Normal", "2026-03-04": "Normal",
+            "2026-03-05": "Thursdays", "2026-03-06": "Normal", "2026-03-09": "Normal",
+            "2026-03-10": "Normal", "2026-03-11": "Normal", "2026-03-12": "Thursdays",
+            "2026-03-13": "Normal", "2026-03-16": "Normal", "2026-03-17": "Normal",
+            "2026-03-18": "Normal", "2026-03-19": "Thursdays", "2026-03-23": "Normal",
+            "2026-03-24": "Normal", "2026-03-25": "Normal", "2026-03-26": "Normal",
+            "2026-04-06": "Normal", "2026-04-07": "Normal", "2026-04-08": "Normal",
+            "2026-04-09": "Thursdays", "2026-04-10": "Normal", "2026-04-13": "Normal",
+            "2026-04-14": "Normal", "2026-04-15": "Normal", "2026-04-16": "Thursdays",
+            "2026-04-17": "Normal", "2026-04-20": "Normal", "2026-04-21": "Normal",
+            "2026-04-22": "Normal", "2026-04-23": "Thursdays", "2026-04-24": "Normal",
+            "2026-04-27": "Normal", "2026-04-28": "Normal", "2026-04-29": "Normal",
+            "2026-04-30": "Thursdays", "2026-05-01": "Normal", "2026-05-04": "Normal",
+            "2026-05-05": "Normal", "2026-05-06": "Normal", "2026-05-07": "Thursdays",
+            "2026-05-08": "Normal", "2026-05-11": "Normal", "2026-05-12": "Normal",
+            "2026-05-13": "Normal", "2026-05-14": "Thursdays", "2026-05-15": "Normal",
+            "2026-05-18": "Normal", "2026-05-19": "Normal", "2026-05-20": "Normal",
+            "2026-05-21": "Thursdays", "2026-05-22": "Normal", "2026-05-28": "Thursdays",
+            "2026-05-29": "Normal", "2026-06-01": "Normal", "2026-06-02": "Normal",
+            "2026-06-03": "Normal", "2026-06-04": "Thursdays", "2026-06-05": "Normal",
+            "2026-06-08": "Normal", "2026-06-09": "Normal", "2026-06-10": "Normal"
+        };
+        
+        // Bell schedules
+        const schedules = {
+            "Normal": [
+                { grade: "All", period: "Period 1", start: "08:40", end: "09:29" },
+                { grade: "All", period: "Period 2", start: "09:34", end: "10:22" },
+                { grade: "All", period: "Period 3", start: "10:26", end: "11:15" },
+                { grade: "6", period: "Lunch", start: "11:19", end: "11:49" },
+                { grade: "6", period: "Period 4", start: "11:53", end: "12:42" },
+                { grade: "6", period: "Period 5", start: "12:46", end: "13:35" },
+                { grade: "7,8", period: "Period 4", start: "11:19", end: "12:08" },
+                { grade: "7", period: "Lunch", start: "12:12", end: "12:42" },
+                { grade: "7", period: "Period 5", start: "12:46", end: "13:35" },
+                { grade: "8", period: "Period 5", start: "12:12", end: "13:01" },
+                { grade: "8", period: "Lunch", start: "13:05", end: "13:35" },
+                { grade: "All", period: "Period 6", start: "13:39", end: "14:28" },
+                { grade: "All", period: "Period 7", start: "14:32", end: "15:20" }
+            ],
+            "Thursdays": [
+                { grade: "All", period: "Enrichment", start: "08:40", end: "09:25" },
+                { grade: "All", period: "Period 1", start: "09:29", end: "10:09" },
+                { grade: "All", period: "Period 2", start: "10:13", end: "10:53" },
+                { grade: "All", period: "Period 3", start: "10:57", end: "11:37" },
+                { grade: "6", period: "Lunch", start: "11:41", end: "12:11" },
+                { grade: "6", period: "Period 4", start: "12:15", end: "12:55" },
+                { grade: "6", period: "Period 5", start: "12:59", end: "13:39" },
+                { grade: "7,8", period: "Period 4", start: "11:41", end: "12:21" },
+                { grade: "7", period: "Lunch", start: "12:25", end: "12:55" },
+                { grade: "7", period: "Period 5", start: "12:59", end: "13:39" },
+                { grade: "8", period: "Period 5", start: "12:25", end: "13:05" },
+                { grade: "8", period: "Lunch", start: "13:09", end: "13:39" },
+                { grade: "All", period: "Period 6", start: "13:43", end: "14:23" },
+                { grade: "All", period: "Period 7", start: "14:27", end: "15:20" }
+            ]
+        };
+        
+        // ======== RUNTIME STATE ========
+        
+        const elements = {
+            slideContainer: document.getElementById('slideContainer'),
+            videoContainer: document.getElementById('videoContainer'),
+            debugInfo: document.getElementById('debugInfo'),
+            nextTransitionInfo: document.getElementById('nextTransition'),
+            currentTime: document.getElementById('currentTime'),
+            systemHealth: document.getElementById('systemHealth'),
+            videoFrame: document.getElementById('transitionVideo'),
+            slidesFrame: document.getElementById('slidesFrame'),
+            errorDisplay: document.getElementById('errorDisplay'),
+            errorMessage: document.getElementById('errorMessage'),
+            keepAliveOverlay: document.getElementById('keepAliveOverlay')
+        };
+        
+        let state = {
+            scheduledTransitions: [],
+            currentMode: 'slides', // 'slides' or 'video'
+            nextTransitionTimeout: null,
+            videoEndTimeout: null,
+            videoSafetyTimeout: null,
+            videoPreloadTimeout: null,
+            lastActivityTime: Date.now(),
+            healthCheckInterval: null,
+            keepAliveInterval: null,
+            timeUpdateInterval: null,
+            errorCount: 0,
+            videoLoadAttempts: 0
+        };
+        
+        // ======== UTILITY FUNCTIONS ========
+        
+        function log(message, level = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            console.log(`[${timestamp}] [${level.toUpperCase()}] ${message}`);
+            
+            if (level === 'error') {
+                state.errorCount++;
+                updateSystemHealth();
+            }
         }
-      }, 15000);
-    }
-
-    function getTodayDateString() {
-      if (typeof testDateOverride !== 'undefined' && testDateOverride) return testDateOverride;
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2,'0');
-      const d = String(now.getDate()).padStart(2,'0');
-      return `${y}-${m}-${d}`;
-    }
-
-    function parseTime(timeString) {
-      const [h, m] = timeString.split(':').map(Number);
-      const t = new Date();
-      t.setHours(h, m, 0, 0);
-      return t;
-    }
-
-    function ensureParams(urlStr, params) {
-      try {
-        const url = new URL(urlStr);
-        Object.entries(params).forEach(([k,v]) => url.searchParams.set(k, String(v)));
-        return url.toString();
-      } catch { return urlStr; }
-    }
-
-    function pickScheduleForToday() {
-      const today = getTodayDateString();
-      let scheduleType = dateScheduleMap[today];
-      if (!scheduleType) {
-        const weekday = new Date().getDay(); // 4=Thu
-        scheduleType = (weekday === 4) ? "Thursdays" : "Normal";
-        updateStatus(`No explicit schedule for ${today}. Fallback: ${scheduleType}`);
-      } else if (scheduleType === "Special Events") {
-        updateStatus("Special Events — no transitions");
-        return null;
-      } else {
-        updateStatus(`Active schedule: ${scheduleType}`);
-      }
-      return schedules[scheduleType] || null;
-    }
-
-    function calculateTransitions(currentSchedule) {
-      scheduledTransitions = [];
-      const now = new Date();
-      currentSchedule.forEach((p) => {
-        const endTime = parseTime(p.end);
-        const pre = (p.start === FIRST_PERIOD_START) ? FIRST_PERIOD_PRE_SECONDS : PRE_TRANSITION_SECONDS;
-        const startAt = new Date(endTime.getTime() - pre * 1000);
-        if (startAt > now) {
-          scheduledTransitions.push({ ...p, videoStartTime: startAt });
+        
+        function updateStatus(message) {
+            elements.debugInfo.textContent = message;
+            log(message);
         }
-      });
-      scheduledTransitions.sort((a,b)=> a.videoStartTime - b.videoStartTime);
-    }
-
-    function scheduleNextTransition() {
-      if (nextTransitionTimeout) clearTimeout(nextTransitionTimeout);
-      if (!scheduledTransitions.length) { updateStatus("All transitions done"); updateNextTransitionDisplay(); return; }
-      const next = scheduledTransitions[0];
-      const now = new Date();
-      const ms = next.videoStartTime - now;
-      if (ms <= 0) playTransitionVideo(next);
-      else {
-        nextTransitionTimeout = setTimeout(() => playTransitionVideo(next), ms);
-        updateNextTransitionDisplay();
-      }
-    }
-
-    function updateNextTransitionDisplay() {
-      if (!scheduledTransitions.length) { nextTransitionInfo.textContent = "No more transitions today"; return; }
-      const next = scheduledTransitions[0];
-      const now = new Date();
-      const delta = Math.max(0, next.videoStartTime - now);
-      const mm = Math.floor(delta / 60000);
-      const ss = Math.floor((delta % 60000) / 1000);
-      nextTransitionInfo.textContent = `Next: Grade ${next.grade} ${next.period} at ${next.end} (in ${mm}m ${ss}s)`;
-    }
-
-    function setSlides(src) { slidesFrame.src = src; }
-
-    function setVideoSrcMutedAutoplay() {
-      const src = ensureParams(VIDEO_URL_BASE, {
-        autoplay: 1,
-        muted: 1,
-        controls: 0
-      });
-      videoFrame.src = src;
-    }
-
-    async function playTransitionVideo(transition) {
-      slideContainer.classList.add('hidden');
-      videoContainer.classList.add('active');
-
-      // Always muted + autoplay
-      setVideoSrcMutedAutoplay();
-
-      // Attempt fullscreen (will be ignored if the browser requires user gesture)
-      await requestFullscreenSafe();
-
-      updateStatus(`Playing transition: Grade ${transition.grade} — ${transition.period} (ends ${transition.end})`);
-      scheduledTransitions.shift();
-
-      if (videoEndTimeout) clearTimeout(videoEndTimeout);
-      videoEndTimeout = setTimeout(() => {
-        returnToSlides();
-        scheduleNextTransition();
-      }, VIDEO_DURATION_SECONDS * 1000);
-    }
-
-    function returnToSlides() {
-      videoContainer.classList.remove('active');
-      slideContainer.classList.remove('hidden');
-      updateNextTransitionDisplay();
-    }
-
-    function scheduleMidnightRefresh() {
-      const now = new Date();
-      const tomorrow = new Date(now);
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      tomorrow.setHours(0, 0, 0, 0);
-      const ms = tomorrow - now;
-      setTimeout(() => location.reload(), ms);
-    }
-
-    function init() {
-      // load slides
-      setSlides(SLIDES_URL);
-
-      // schedule transitions
-      const schedule = pickScheduleForToday();
-      if (!schedule) return;
-      calculateTransitions(schedule);
-      scheduleNextTransition();
-      setInterval(updateNextTransitionDisplay, 30000);
-      updateNextTransitionDisplay();
-
-      // Try and keep fullscreen enforced in kiosk environments
-      requestFullscreenSafe();
-      enforceFullscreenLoop();
-
-      // Midnight reload
-      scheduleMidnightRefresh();
-    }
-
-    window.addEventListener('load', init);
-  </script>
+        
+        function showError(message) {
+            elements.errorMessage.textContent = message;
+            elements.errorDisplay.classList.add('show');
+            log(message, 'error');
+            
+            setTimeout(() => {
+                elements.errorDisplay.classList.remove('show');
+            }, 5000);
+        }
+        
+        function getTodayDateString() {
+            if (typeof TEST_DATE_OVERRIDE !== 'undefined' && TEST_DATE_OVERRIDE) {
+                log(`Using test date override: ${TEST_DATE_OVERRIDE}`, 'warn');
+                return TEST_DATE_OVERRIDE;
+            }
+            
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+        
+        function parseTime(timeString) {
+            const [h, m] = timeString.split(':').map(Number);
+            const t = new Date();
+            t.setHours(h, m, 0, 0);
+            return t;
+        }
+        
+        function formatTime(date) {
+            return date.toLocaleTimeString('en-US', { 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                second: '2-digit',
+                hour12: false 
+            });
+        }
+        
+        function isSchoolHours() {
+            const now = new Date();
+            const startTime = new Date();
+            startTime.setHours(SCHOOL_START_HOUR, SCHOOL_START_MINUTE, 0, 0);
+            const endTime = new Date();
+            endTime.setHours(SCHOOL_END_HOUR, SCHOOL_END_MINUTE, 0, 0);
+            
+            return now >= startTime && now <= endTime;
+        }
+        
+        function updateCurrentTime() {
+            const now = new Date();
+            elements.currentTime.textContent = formatTime(now);
+        }
+        
+        function updateSystemHealth() {
+            const health = state.errorCount === 0 ? 'System OK' : 
+                          state.errorCount < 3 ? 'Minor Issues' : 
+                          'Check Needed';
+            elements.systemHealth.textContent = health;
+            elements.systemHealth.style.color = state.errorCount === 0 ? '#00ff00' : 
+                                                 state.errorCount < 3 ? '#ffff00' : '#ff0000';
+        }
+        
+        // ======== FULLSCREEN & KEEP-ALIVE ========
+        
+        async function requestFullscreenSafe() {
+            const el = document.documentElement;
+            try {
+                if (document.fullscreenElement) return;
+                
+                if (el.requestFullscreen) {
+                    await el.requestFullscreen();
+                } else if (el.webkitRequestFullscreen) {
+                    await el.webkitRequestFullscreen();
+                } else if (el.msRequestFullscreen) {
+                    await el.msRequestFullscreen();
+                }
+                log('Fullscreen mode activated');
+            } catch (err) {
+                log(`Fullscreen request failed: ${err.message}`, 'warn');
+            }
+        }
+        
+        function enforceFullscreen() {
+            if (!document.fullscreenElement && isSchoolHours()) {
+                requestFullscreenSafe();
+            }
+        }
+        
+        function keepAlive() {
+            // Simulate activity to prevent screen timeout
+            state.lastActivityTime = Date.now();
+            
+            // Toggle overlay to create minimal DOM activity
+            const overlay = elements.keepAliveOverlay;
+            overlay.style.opacity = overlay.style.opacity === '0.01' ? '0.02' : '0.01';
+            
+            // Try to keep fullscreen during school hours
+            if (isSchoolHours()) {
+                enforceFullscreen();
+            }
+        }
+        
+        function startKeepAlive() {
+            // Keep-alive pulse every 30 seconds during school hours
+            state.keepAliveInterval = setInterval(() => {
+                if (isSchoolHours()) {
+                    keepAlive();
+                    log('Keep-alive pulse sent', 'debug');
+                }
+            }, 30000);
+            
+            // Fullscreen enforcement check every 15 seconds
+            setInterval(enforceFullscreen, 15000);
+        }
+        
+        // ======== SCHEDULE MANAGEMENT ========
+        
+        function pickScheduleForToday() {
+            const today = getTodayDateString();
+            let scheduleType = dateScheduleMap[today];
+            
+            if (!scheduleType) {
+                const weekday = new Date(today).getDay();
+                scheduleType = (weekday === 4) ? "Thursdays" : "Normal";
+                updateStatus(`No explicit schedule for ${today}. Using ${scheduleType} schedule.`);
+            } else {
+                updateStatus(`Active schedule for ${today}: ${scheduleType}`);
+            }
+            
+            const schedule = schedules[scheduleType];
+            if (!schedule) {
+                log(`Schedule type "${scheduleType}" not found!`, 'error');
+                return null;
+            }
+            
+            return schedule;
+        }
+        
+        function calculateTransitions(currentSchedule) {
+            state.scheduledTransitions = [];
+            const now = new Date();
+            
+            // Remove duplicate transitions by tracking unique start times
+            const uniqueTransitions = new Map();
+            
+            currentSchedule.forEach((period) => {
+                const endTime = parseTime(period.end);
+                const preSeconds = (period.start === FIRST_PERIOD_START) ? 
+                                   FIRST_PERIOD_PRE_SECONDS : 
+                                   PRE_TRANSITION_SECONDS;
+                
+                const videoStartTime = new Date(endTime.getTime() - preSeconds * 1000);
+                const preloadTime = new Date(videoStartTime.getTime() - VIDEO_PRELOAD_BUFFER_SECONDS * 1000);
+                
+                // Only schedule future transitions
+                if (videoStartTime > now) {
+                    const key = videoStartTime.getTime();
+                    
+                    // Keep the transition with "All" grades if there's a conflict
+                    if (!uniqueTransitions.has(key) || period.grade === "All") {
+                        uniqueTransitions.set(key, {
+                            grade: period.grade,
+                            period: period.period,
+                            start: period.start,
+                            end: period.end,
+                            videoStartTime: videoStartTime,
+                            preloadTime: preloadTime,
+                            preSeconds: preSeconds
+                        });
+                    }
+                }
+            });
+            
+            state.scheduledTransitions = Array.from(uniqueTransitions.values())
+                .sort((a, b) => a.videoStartTime - b.videoStartTime);
+            
+            log(`Calculated ${state.scheduledTransitions.length} unique transitions for today`);
+            
+            // Log next 3 transitions for verification
+            state.scheduledTransitions.slice(0, 3).forEach((t, i) => {
+                log(`  ${i + 1}. Grade ${t.grade} ${t.period} - Video at ${formatTime(t.videoStartTime)}`, 'debug');
+            });
+        }
+        
+        // ======== TRANSITION SCHEDULING ========
+        
+        function scheduleNextTransition() {
+            clearTransitionTimeouts();
+            
+            if (!state.scheduledTransitions.length) {
+                updateStatus("All transitions completed for today");
+                updateNextTransitionDisplay();
+                return;
+            }
+            
+            const next = state.scheduledTransitions[0];
+            const now = new Date();
+            
+            // Schedule video preload
+            const preloadMs = next.preloadTime - now;
+            if (preloadMs > 0) {
+                state.videoPreloadTimeout = setTimeout(() => {
+                    log(`Preloading video for ${next.period}`, 'debug');
+                    preloadVideo();
+                }, preloadMs);
+            }
+            
+            // Schedule video start
+            const startMs = next.videoStartTime - now;
+            if (startMs <= 0) {
+                // Transition should have already started
+                log(`Transition time passed, starting immediately`, 'warn');
+                playTransitionVideo(next);
+            } else {
+                state.nextTransitionTimeout = setTimeout(() => {
+                    playTransitionVideo(next);
+                }, startMs);
+                
+                log(`Next transition scheduled in ${Math.floor(startMs / 60000)}m ${Math.floor((startMs % 60000) / 1000)}s`);
+            }
+            
+            updateNextTransitionDisplay();
+        }
+        
+        function updateNextTransitionDisplay() {
+            if (!state.scheduledTransitions.length) {
+                elements.nextTransitionInfo.textContent = "No more transitions";
+                return;
+            }
+            
+            const next = state.scheduledTransitions[0];
+            const now = new Date();
+            const delta = Math.max(0, next.videoStartTime - now);
+            const mm = Math.floor(delta / 60000);
+            const ss = Math.floor((delta % 60000) / 1000);
+            
+            elements.nextTransitionInfo.textContent = 
+                `Next: Grade ${next.grade} ${next.period} (${mm}m ${ss}s)`;
+        }
+        
+        function clearTransitionTimeouts() {
+            if (state.nextTransitionTimeout) {
+                clearTimeout(state.nextTransitionTimeout);
+                state.nextTransitionTimeout = null;
+            }
+            if (state.videoPreloadTimeout) {
+                clearTimeout(state.videoPreloadTimeout);
+                state.videoPreloadTimeout = null;
+            }
+        }
+        
+        // ======== VIDEO & SLIDES CONTROL ========
+        
+        function preloadVideo() {
+            // Preload video by setting src early
+            try {
+                const videoUrl = addUrlParams(VIDEO_URL_BASE, {
+                    autoplay: 0,
+                    muted: 1
+                });
+                elements.videoFrame.src = videoUrl;
+                log('Video preloaded', 'debug');
+            } catch (err) {
+                log(`Video preload failed: ${err.message}`, 'error');
+            }
+        }
+        
+        function addUrlParams(urlStr, params) {
+            try {
+                const url = new URL(urlStr);
+                Object.entries(params).forEach(([key, val]) => {
+                    url.searchParams.set(key, String(val));
+                });
+                return url.toString();
+            } catch (err) {
+                log(`URL param addition failed: ${err.message}`, 'warn');
+                return urlStr;
+            }
+        }
+        
+        function setVideoSource() {
+            const videoUrl = addUrlParams(VIDEO_URL_BASE, {
+                autoplay: 1,
+                muted: 1,
+                controls: 0
+            });
+            
+            elements.videoFrame.src = videoUrl;
+            state.videoLoadAttempts++;
+            log(`Video source set (attempt ${state.videoLoadAttempts})`);
+        }
+        
+        async function playTransitionVideo(transition) {
+            try {
+                log(`Starting transition: Grade ${transition.grade} — ${transition.period}`);
+                
+                // Hide slides, show video
+                elements.slideContainer.classList.add('hidden');
+                elements.videoContainer.classList.add('active');
+                state.currentMode = 'video';
+                
+                // Set video source with autoplay
+                setVideoSource();
+                
+                // Request fullscreen
+                await requestFullscreenSafe();
+                
+                updateStatus(`Playing: Grade ${transition.grade} — ${transition.period} (ends ${transition.end})`);
+                
+                // Remove this transition from queue
+                state.scheduledTransitions.shift();
+                
+                // Set primary video end timeout
+                if (state.videoEndTimeout) clearTimeout(state.videoEndTimeout);
+                state.videoEndTimeout = setTimeout(() => {
+                    log('Video duration reached, returning to slides');
+                    returnToSlides();
+                    scheduleNextTransition();
+                }, VIDEO_DURATION_SECONDS * 1000);
+                
+                // Set safety timeout (redundancy)
+                if (state.videoSafetyTimeout) clearTimeout(state.videoSafetyTimeout);
+                state.videoSafetyTimeout = setTimeout(() => {
+                    log('Safety timeout triggered, forcing return to slides', 'warn');
+                    returnToSlides();
+                    scheduleNextTransition();
+                }, VIDEO_SAFETY_TIMEOUT_SECONDS * 1000);
+                
+            } catch (err) {
+                log(`Error playing video: ${err.message}`, 'error');
+                showError('Video playback error');
+                returnToSlides();
+                scheduleNextTransition();
+            }
+        }
+        
+        function returnToSlides() {
+            try {
+                log('Returning to slides mode...');
+                
+                // Clear all video-related timeouts
+                if (state.videoEndTimeout) {
+                    clearTimeout(state.videoEndTimeout);
+                    state.videoEndTimeout = null;
+                }
+                if (state.videoSafetyTimeout) {
+                    clearTimeout(state.videoSafetyTimeout);
+                    state.videoSafetyTimeout = null;
+                }
+                
+                // CRITICAL: Always hide video first
+                elements.videoContainer.classList.remove('active');
+                
+                // CRITICAL: Always show slides container
+                elements.slideContainer.classList.remove('hidden');
+                
+                state.currentMode = 'slides';
+                
+                // Force reload slides with cache-busting parameter
+                const slidesUrlWithTimestamp = SLIDES_URL + (SLIDES_URL.includes('?') ? '&' : '?') + '_t=' + Date.now();
+                elements.slidesFrame.src = slidesUrlWithTimestamp;
+                
+                updateStatus('Displaying announcements');
+                updateNextTransitionDisplay();
+                
+                log('Successfully returned to slides mode');
+                
+            } catch (err) {
+                log(`Error returning to slides: ${err.message}`, 'error');
+                showError('Error displaying announcements');
+                
+                // EMERGENCY FALLBACK: Force slides visible no matter what
+                try {
+                    elements.videoContainer.style.display = 'none';
+                    elements.slideContainer.style.display = 'block';
+                    elements.slidesFrame.src = SLIDES_URL;
+                } catch (fallbackErr) {
+                    log(`Emergency fallback failed: ${fallbackErr.message}`, 'error');
+                }
+            }
+        }
+        
+        // ======== HEALTH MONITORING ========
+        
+        function healthCheck() {
+            const now = Date.now();
+            const timeSinceActivity = now - state.lastActivityTime;
+            
+            // Check if we're stuck
+            if (timeSinceActivity > 300000) { // 5 minutes
+                log('No activity detected for 5 minutes, system may be stuck', 'warn');
+                
+                if (state.currentMode === 'video') {
+                    log('Forcing return to slides due to inactivity', 'error');
+                    returnToSlides();
+                    scheduleNextTransition();
+                }
+            }
+            
+            // CRITICAL: Verify we're displaying the right content
+            // If we're in "slides" mode but slides are hidden, fix it immediately
+            if (state.currentMode === 'slides') {
+                const slidesHidden = elements.slideContainer.classList.contains('hidden');
+                const videoActive = elements.videoContainer.classList.contains('active');
+                
+                if (slidesHidden || videoActive) {
+                    log('CORRECTING: Slides mode but wrong display state detected', 'error');
+                    returnToSlides();
+                }
+                
+                // Verify slides iframe has content
+                if (!elements.slidesFrame.src || elements.slidesFrame.src === 'about:blank') {
+                    log('CORRECTING: Slides iframe empty, reloading', 'warn');
+                    elements.slidesFrame.src = SLIDES_URL;
+                }
+            }
+            
+            // CRITICAL: If we're in video mode for too long, force return
+            if (state.currentMode === 'video') {
+                // Video mode shouldn't last more than VIDEO_SAFETY_TIMEOUT_SECONDS
+                const maxVideoTime = (VIDEO_SAFETY_TIMEOUT_SECONDS + 30) * 1000; // Add buffer
+                if (timeSinceActivity > maxVideoTime) {
+                    log('CORRECTING: Video mode exceeded maximum time, forcing return to slides', 'error');
+                    returnToSlides();
+                    scheduleNextTransition();
+                }
+            }
+            
+            // Update activity timestamp
+            state.lastActivityTime = now;
+        }
+        
+        function startHealthMonitoring() {
+            state.healthCheckInterval = setInterval(healthCheck, 60000); // Every minute
+            log('Health monitoring started');
+            
+            // CRITICAL: Add slides enforcement check every 30 seconds
+            // This ensures slides display even if something goes wrong
+            setInterval(() => {
+                // If we're in slides mode, make absolutely sure slides are visible
+                if (state.currentMode === 'slides') {
+                    const slidesHidden = elements.slideContainer.classList.contains('hidden');
+                    const videoActive = elements.videoContainer.classList.contains('active');
+                    
+                    if (slidesHidden || videoActive) {
+                        log('ENFORCEMENT: Forcing slides display (scheduled check)', 'warn');
+                        elements.videoContainer.classList.remove('active');
+                        elements.slideContainer.classList.remove('hidden');
+                        
+                        // Verify iframe has source
+                        if (!elements.slidesFrame.src || elements.slidesFrame.src === 'about:blank') {
+                            elements.slidesFrame.src = SLIDES_URL;
+                        }
+                    }
+                }
+            }, 30000); // Every 30 seconds
+        }
+        
+        // ======== MIDNIGHT REFRESH ========
+        
+        function scheduleMidnightRefresh() {
+            const now = new Date();
+            const tomorrow = new Date(now);
+            tomorrow.setDate(tomorrow.getDate() + 1);
+            tomorrow.setHours(0, 0, 30, 0); // 12:00:30 AM
+            
+            const ms = tomorrow - now;
+            
+            setTimeout(() => {
+                log('Midnight refresh triggered', 'info');
+                location.reload();
+            }, ms);
+            
+            log(`Midnight refresh scheduled for ${tomorrow.toLocaleString()}`);
+        }
+        
+        // ======== INITIALIZATION ========
+        
+        function init() {
+            try {
+                log('=== Hallway Timer System Starting ===');
+                log(`School hours: ${SCHOOL_START_HOUR}:${String(SCHOOL_START_MINUTE).padStart(2, '0')} - ${SCHOOL_END_HOUR}:${String(SCHOOL_END_MINUTE).padStart(2, '0')}`);
+                
+                // CRITICAL: Load slides FIRST and ensure they're visible
+                elements.slidesFrame.src = SLIDES_URL;
+                elements.slideContainer.classList.remove('hidden');
+                elements.videoContainer.classList.remove('active');
+                state.currentMode = 'slides';
+                
+                log('Slides loaded and displayed');
+                
+                // Redundant slide check after 2 seconds
+                setTimeout(() => {
+                    if (!elements.slidesFrame.src || elements.slidesFrame.src === 'about:blank') {
+                        log('Redundant check: Reloading slides', 'warn');
+                        elements.slidesFrame.src = SLIDES_URL;
+                    }
+                }, 2000);
+                
+                // Get today's schedule
+                const schedule = pickScheduleForToday();
+                if (!schedule) {
+                    showError('No schedule found for today');
+                    // Even without schedule, keep showing slides
+                    return;
+                }
+                
+                // Calculate and schedule transitions
+                calculateTransitions(schedule);
+                scheduleNextTransition();
+                
+                // Start monitoring systems
+                startHealthMonitoring();
+                startKeepAlive();
+                
+                // Update time display
+                updateCurrentTime();
+                state.timeUpdateInterval = setInterval(updateCurrentTime, 1000);
+                
+                // Update next transition display regularly
+                setInterval(updateNextTransitionDisplay, 30000);
+                
+                // Request fullscreen
+                requestFullscreenSafe();
+                
+                // Schedule midnight refresh
+                scheduleMidnightRefresh();
+                
+                updateStatus('System initialized successfully');
+                log('=== System Ready ===');
+                
+            } catch (err) {
+                log(`Initialization error: ${err.message}`, 'error');
+                showError('System initialization failed');
+                
+                // EMERGENCY: Even if init fails, show slides
+                try {
+                    elements.slidesFrame.src = SLIDES_URL;
+                    elements.slideContainer.classList.remove('hidden');
+                    elements.videoContainer.classList.remove('active');
+                } catch (emergencyErr) {
+                    log(`Emergency slide load failed: ${emergencyErr.message}`, 'error');
+                }
+            }
+        }
+        
+        // ======== EVENT LISTENERS ========
+        
+        // Listen for visibility changes (tab switching, etc.)
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) {
+                log('Page became visible, refreshing state');
+                keepAlive();
+                updateNextTransitionDisplay();
+            }
+        });
+        
+        // Listen for errors
+        window.addEventListener('error', (event) => {
+            log(`Global error: ${event.message}`, 'error');
+        });
+        
+        // Prevent context menu in kiosk mode
+        document.addEventListener('contextmenu', (e) => e.preventDefault());
+        
+        // Start when page loads
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', init);
+        } else {
+            init();
+        }
+        
+    </script>
 </body>
 </html>
